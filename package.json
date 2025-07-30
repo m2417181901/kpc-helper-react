@@ -9,10 +9,13 @@
     "preview": "rsbuild preview"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.0.0",
     "@ant-design/x": "^1.5.0",
+    "@types/lodash": "^4.17.20",
     "@types/markdown-it": "^14.1.2",
     "antd": "^5.26.6",
     "antd-style": "^3.7.1",
+    "lodash": "^4.17.21",
     "markdown-it": "^14.1.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

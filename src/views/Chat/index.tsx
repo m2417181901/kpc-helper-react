@@ -12,6 +12,9 @@ import {
   ProductOutlined,
   ReloadOutlined,
   ScheduleOutlined,
+  CheckCircleOutlined,
+  InfoCircleOutlined,
+  LoadingOutlined,
 } from '@ant-design/icons';
 import {
   Attachments,
@@ -24,15 +27,18 @@ import {
   Welcome,
   useXAgent,
   useXChat,
+  ThoughtChain,
 } from '@ant-design/x';
 import type { Conversation } from '@ant-design/x/es/conversations';
 import { Button, type GetProp, type GetRef, Image, Popover, Space, Spin, message, Typography } from 'antd';
 import { createStyles } from 'antd-style';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
-import { useCeateSession, sendStreamMessage } from '../../utils/request';
+import { useCeateSession, getMcpMessage, getFigmaData } from '../../utils/request';
 import markdownit from 'markdown-it';
-
+import type { ThoughtChainItem, ThoughtChainProps } from '@ant-design/x';
+import { exampleRequest } from '../test';
+import * as _ from 'lodash';
 type BubbleDataType = {
   role: string;
   content: string;
@@ -89,10 +95,13 @@ const MOCK_SUGGESTIONS = [
     ],
   },
 ];
+function getChainList(list: ThoughtChainItem[], key: string): ThoughtChainItem {
+  return _.find(list, { key }) || {};
+}
 const MOCK_QUESTIONS = [
-  'What has Ant Design X upgraded?',
-  'What components are in Ant Design X?',
-  'How to quickly install and import components?',
+  '通过Figma链接生成代码',
+  '帮助您修改现有的代码',
+  '回答您有关@king-design组件相关的问题',
 ];
 const AGENT_PLACEHOLDER = 'Generating content, please wait...';
 
@@ -163,6 +172,42 @@ const useCopilotStyle = createStyles(({ token, css }) => {
   };
 });
 
+function getStatusIcon(status: ThoughtChainItem['status']) {
+  switch (status) {
+    case 'success':
+      return <CheckCircleOutlined />;
+    case 'error':
+      return <InfoCircleOutlined />;
+    case 'pending':
+      return <LoadingOutlined />;
+    default:
+      return undefined;
+  }
+}
+
+const chainList: any = [
+    {
+        key: 'tool',
+        title: `工具调用`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    },
+    {
+        key: 'think',
+        title: `模型思考`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    },
+    {
+        key: 'code',
+        title: `Code生成`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    }
+]
 interface CopilotProps {
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
@@ -183,6 +228,16 @@ const Copilot = (props: CopilotProps) => {
   const { sessionRef, getSession, loading: sessionLoading } = useCeateSession();
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [files, setFiles] = useState<GetProp<AttachmentsProps, 'items'>>([]);
+  const mcpStateRef = useRef(false);
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+
+  const collapsible: ThoughtChainProps['collapsible'] = {
+    expandedKeys,
+    onExpand: (keys: string[]) => {
+      setExpandedKeys(keys);
+    },
+  };
+
 
   const [inputValue, setInputValue] = useState('');
   useEffect(() => {
@@ -193,53 +248,83 @@ const Copilot = (props: CopilotProps) => {
    */
 
   // ==================== Runtime ====================
-
+  
     const [agent] = useXAgent<BubbleDataType, { message: BubbleDataType }, BubbleDataType>({
-        request: async({ message }, { onSuccess, onUpdate }) => {
-            console.log(sessionRef.current)
-            sendStreamMessage(message, sessionRef.current, {
-            onChunk: (content: any, fullContent: any) => {
-                onUpdate({
-                    role: 'assistant',
-                    content: fullContent,
-                });
-            },
-            onComplete: (fullContent: any) => {
-                onSuccess(
-                [{
-                    role: 'assistant',
-                    content: fullContent,
-                }],
-                );
-            },
-            onError: (error: any) => {
-                onUpdate(error.message);
-            },
+        // @ts-ignore
+        request: async ({ message }, { onSuccess: alseOnSuccess, onUpdate: aliasOnUpdate }) => {
+            let currentContent = '';
+            mcpStateRef.current = true;
+            const mcpInstance = getChainList(chainList, 'tool');
+            mcpInstance.status = 'pending';
+            mcpInstance.icon = getStatusIcon('pending');
+            aliasOnUpdate({
+                role: 'assistant',
+                content: '',
             });
-        }
+            let figmaData = message;
+            if ((message as unknown as string).includes('http')) {
+                chainList.unshift({
+                    key: 'figma',
+                    title: 'Figma数据获取',
+                    status: 'pending',
+                    icon: getStatusIcon('pending'),
+                    content: 'status: pending',
+                })
+                figmaData = await getFigmaData(message);
+                const figmaInstance = getChainList(chainList, 'figma');
+                figmaInstance.content = figmaData as unknown as string;
+                figmaInstance.status = 'success';
+                figmaInstance.icon = getStatusIcon('success');
+            }
+            await getMcpMessage(figmaData, sessionRef.current, {
+                onSuccess: (message: string) => {
+                    mcpInstance.content = message;
+                    mcpInstance.status = 'success';
+                    mcpInstance.icon = getStatusIcon('success');
+                },
+                onError: () => {
+                    mcpInstance.status = 'error';
+                    mcpInstance.icon = getStatusIcon('error');
+                },
+            });
+            await exampleRequest.create(
+            {
+                messages: [{ role: 'user', content: figmaData, sessionId: sessionRef.current }],
+                stream: true,
+            },
+            {
+                onSuccess: (messages) => {
+                    alseOnSuccess([{
+                        role: 'assistant',
+                        content: currentContent,
+                    }]);
+                    console.log('onSuccess', messages);
+                },
+                onError: (error) => {
+                console.error('onError', error);
+                },
+                onUpdate: (msg) => {
+                    const chunkContent = msg.replace('data: ', '').replace('\n\n', '');
+                    try {
+                        currentContent += JSON.parse(chunkContent).content;
+                    } catch(e) {
+                        console.log(chunkContent, '错误');
+                    }
+                    aliasOnUpdate({
+                        role: 'assistant',
+                        content: currentContent,
+                    });
+                    // console.log('onUpdate', chunkContent);
+                },
+            },
+            new TransformStream<string, string>({
+                transform(chunk, controller) {
+                controller.enqueue(chunk);
+                },
+            }),
+            );
+        },
     });
-    // const [agent] = useXAgent<BubbleDataType, { message: BubbleDataType }, BubbleDataType>({
-    //     request: async ({ message }, { onSuccess, onUpdate }) => {
-    //         debugger
-    //         const fullContent = `Streaming output instead of Bubble typing effect. You typed: ${message}`;
-    //         let currentContent = '';
-    //         const id = setInterval(() => {
-    //             currentContent = fullContent.slice(0, currentContent.length + 2);
-    //             onUpdate({
-    //                 role: 'assistant',
-    //                 content: currentContent,
-    //             });
-    //             if (currentContent === fullContent) {
-    //             clearInterval(id);
-    //             onSuccess([{
-    //                 role: 'assistant',
-    //                 content: fullContent,
-    //             }]);
-    //             }
-    //         }, 100);
-    //     },
-    // });
-
   const loading = agent.isRequesting();
   const { messages, onRequest, setMessages, parsedMessages } = useXChat({
     agent,
@@ -256,86 +341,20 @@ const Copilot = (props: CopilotProps) => {
       };
     },
     transformMessage: (info) => {
-        const { originMessage, chunk } = info || {};
-        if (chunk?.content && !chunk?.content.includes('DONE')) {
-            let originMessage = chunk.content;
-            let currentMessage =  '';
-            if (originMessage?.includes('<think>') && !originMessage?.includes('</think>')) {
-                currentMessage = originMessage + '</think>'
-            } else if (originMessage?.includes('<think>') && originMessage?.includes('</think>')) {
-                currentMessage = originMessage
-            } else { 
-                currentMessage = originMessage
-            }
-            // console.log(currentMessage)
-            return {
-                role: 'assistant',
-                content: currentMessage,
-            }
+        const { originMessage, chunk, chunks, status } = info || {};
+        let chunkMessage = '';
+        if (chunk && chunk?.content) {
+            chunkMessage = chunk.content;
+        }
+        chunkMessage = chunkMessage || chunks[0]?.content || '';
+        if (status == 'success') {
+            chunkMessage += '^*^';
         }
         return {
             role: 'assistant',
-            content: chunk.content,
+            content: chunkMessage,
         }
     },
-    // parser: (messages: any) => {
-    //     let result:any = [];
-    //     debugger
-    //     if (messages && messages.length) {
-    //         messages.forEach((item: any) => {
-    //             if (item.content.includes('</think>')) {
-    //                 let splitText = item.content.split('</think>');
-    //                 result.push({
-    //                     ...item,
-    //                     content: splitText[0] + '</think>',
-    //                 });
-    //                 if (splitText[1]) {
-    //                     result.push({
-    //                         ...item,
-    //                         content: splitText[1],
-    //                     });
-    //                 }
-    //             } else {
-    //                 result.push(item);
-    //             }
-    //         })
-    //     }
-    //     return result;
-    // },
-    // transformMessage: (info) => {
-    //   const { originMessage, chunk } = info || {};
-    //   let currentContent = '';
-    //   let currentThink = '';
-    //   try {
-    //     if (chunk?.content && !chunk?.content.includes('DONE')) {
-    //     //   const message = JSON.parse(chunk?.content);
-    //         const message = chunk?.content;
-    //         currentThink = message;
-    //         currentContent = message;
-    //     }
-    //   } catch (error) {
-    //     console.error(error);
-    //   }
-
-    //   let content = '';
-
-    //   if (!originMessage?.content && currentThink) {
-    //     content = `<think>${currentThink}`;
-    //   } else if (
-    //     originMessage?.content?.includes('<think>') &&
-    //     !originMessage?.content.includes('</think>') &&
-    //     currentContent
-    //   ) {
-    //     content = `${originMessage?.content}</think>${currentContent}`;
-    //   } else {
-    //     content = `${originMessage?.content || ''}${currentThink}${currentContent}`;
-    //   }
-
-    //   return {
-    //     content: content,
-    //     role: 'assistant',
-    //   };
-    // },
     resolveAbortController: (controller) => {
       abortController.current = controller;
     },
@@ -440,7 +459,6 @@ const Copilot = (props: CopilotProps) => {
             classNames: {
               content: i.status === 'loading' ? styles.loadingMessage : '',
             },
-            typing: i.status === 'loading' ? { step: 5, interval: 20, suffix: <>💗</> } : false,
           }))}
           roles={{
             assistant: {
@@ -459,7 +477,26 @@ const Copilot = (props: CopilotProps) => {
                   {AGENT_PLACEHOLDER}
                 </Space>
               ),
-            //   messageRender: (content: any) => renderMarkdown(content),
+              messageRender: (content: any) => {
+                const thinkInstance = getChainList(chainList, 'think');
+                const codeInstance = getChainList(chainList, 'code');
+                if (content?.startsWith('<think>')) {
+                    const think = content.split('</think>');
+                    thinkInstance.content = think[0].replace('<think>', '');
+                    if (content.includes('</think>')) {
+                        thinkInstance.status = 'success';
+                        thinkInstance.icon = getStatusIcon('success');
+                    }
+                    if (think.length > 1) {
+                        codeInstance.content = renderMarkdown(think[1].replace('^*^', ''));
+                    }
+                }
+                if (content.includes('^*^')) {
+                    codeInstance.status = 'success';
+                    codeInstance.icon = getStatusIcon('success');
+                }
+                return <ThoughtChain items={chainList} collapsible={collapsible} />;
+              },
             },
             user: { placement: 'end' },
           }}
@@ -469,14 +506,14 @@ const Copilot = (props: CopilotProps) => {
         <>
           <Welcome
             variant="borderless"
-            title="👋 Hello, I'm Ant Design X"
-            description="Base on Ant Design, AGI product interface solution, create a better intelligent vision~"
+            title="👋 Kpc助手"
+            description="辅助您完成Figma设计稿转代码的AI工具~"
             className={styles.chatWelcome}
           />
 
           <Prompts
             vertical
-            title="I can help："
+            title="我可以帮助您："
             items={MOCK_QUESTIONS.map((i) => ({ key: i, description: i }))}
             onItemClick={(info) => handleUserSubmit(info?.data?.description as string)}
             style={{
@@ -701,44 +738,7 @@ const CopilotDemo = () => {
           style={{ margin: copilotOpen ? 16 : '16px 48px' }}
         >
           <div className={workareaStyles.bodyContent}>
-            <Image
-              src="https://mdn.alipayobjects.com/huamei_iwk9zp/afts/img/A*48RLR41kwHIAAAAAAAAAAAAADgCCAQ/fmt.webp"
-              preview={false}
-            />
-            <div className={workareaStyles.bodyText}>
-              <h4>What is the RICH design paradigm?</h4>
-              <div>
-                RICH is an AI interface design paradigm we propose, similar to how the WIMP paradigm
-                relates to graphical user interfaces.
-              </div>
-              <br />
-              <div>
-                The ACM SIGCHI 2005 (the premier conference on human-computer interaction) defined
-                that the core issues of human-computer interaction can be divided into three levels:
-              </div>
-              <ul>
-                <li>
-                  Interface Paradigm Layer: Defines the design elements of human-computer
-                  interaction interfaces, guiding designers to focus on core issues.
-                </li>
-                <li>
-                  User model layer: Build an interface experience evaluation model to measure the
-                  quality of the interface experience.
-                </li>
-                <li>
-                  Software framework layer: The underlying support algorithms and data structures
-                  for human-computer interfaces, which are the contents hidden behind the front-end
-                  interface.
-                </li>
-              </ul>
-              <div>
-                The interface paradigm is the aspect that designers need to focus on and define the
-                most when a new human-computer interaction technology is born. The interface
-                paradigm defines the design elements that designers should pay attention to, and
-                based on this, it is possible to determine what constitutes good design and how to
-                achieve it.
-              </div>
-            </div>
+            <iframe></iframe>
           </div>
         </div>
       </div>

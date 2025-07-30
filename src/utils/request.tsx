@@ -116,6 +116,7 @@ export async function sendStreamMessage(userInput: any, sessionId: any, { onChun
               .replace(/\\\\/g, '\\'); // 处理反斜杠
             
             fullContent += decodedData;
+            // await new Promise(resolve => setTimeout(resolve, 2000));
             onChunk(decodedData, fullContent);
           }
           
@@ -135,6 +136,7 @@ export async function sendStreamMessage(userInput: any, sessionId: any, { onChun
             .replace(/\\\\/g, '\\'); // 处理反斜杠
             
           fullContent += decodedData;
+          // console.log(fullContent)
           onChunk(decodedData, fullContent);
         }
       }
@@ -152,5 +154,81 @@ export async function sendStreamMessage(userInput: any, sessionId: any, { onChun
         }
       }
     } finally {
+    }
+}
+
+export async function getMcpMessage(userInput: any, sessionId: any, { onSuccess, onError, onCancel }: any) {
+    if (!userInput || !sessionId) {
+      return;
+    }
+    const abortController = new AbortController();
+    try {
+      // 构建请求体数据
+      const formData = new FormData();
+      formData.append('session_id', sessionId);
+      formData.append('user_input', userInput);
+
+      const response = await fetch(
+        `${baseURL}/chat/mcp_service`,
+        {
+          method: 'POST',
+          signal: abortController.signal,
+          body: formData
+        }
+      );
+      
+      if (onCancel) {
+        onCancel(() => {
+          abortController.abort();
+        })
+      }
+      console.log(response);
+      if (response.ok) {
+        const data = await response.json();
+        if (onSuccess) {
+          onSuccess(data.message.response || '');
+        }
+        return;
+      }
+      onSuccess('error')
+      if (!response.ok) {
+        throw new Error('请求失败，状态码: ' + response.status);
+      }
+    } catch (error : any) {
+      if (error.name !== 'AbortError') { // 忽略主动取消的错误
+        console.error('请求错误:', error);
+        if (onError) {
+          onError(error);
+        }
+      }
+    }
+}
+
+export async function getFigmaData(userInput: any) {
+    if (!userInput) {
+      return;
+    }
+    const abortController = new AbortController();
+    try {
+      // 构建请求体数据
+      const formData = new FormData();
+      formData.append('figma_url', userInput);
+
+      const response = await fetch(
+        `${baseURL}/chat/get_figma_data`,
+        {
+          method: 'POST',
+          signal: abortController.signal,
+          body: formData
+        }
+      );
+      console.log(response);
+      if (response.ok) {
+        const data = await response.json();
+        return data.content;
+      }
+      return '';
+    } catch (error : any) {
+      return '';
     }
 }
