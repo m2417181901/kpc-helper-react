@@ -10,9 +10,12 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.0.0",
-    "@ant-design/x": "^1.5.0",
+    "@ant-design/x": "^1.6.0",
+    "@codemirror/lang-html": "^6.4.9",
     "@types/lodash": "^4.17.20",
     "@types/markdown-it": "^14.1.2",
+    "@uiw/codemirror-themes-all": "^4.24.2",
+    "@uiw/react-codemirror": "^4.24.2",
     "antd": "^5.26.6",
     "antd-style": "^3.7.1",
     "lodash": "^4.17.21",

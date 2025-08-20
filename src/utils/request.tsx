@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 const baseURL = 'http://120.92.212.225:8000';
-
 export function useSelfAgent() {
 
 }
@@ -231,4 +230,29 @@ export async function getFigmaData(userInput: any) {
     } catch (error : any) {
       return '';
     }
+}
+
+export async function getHtmlData(code: string) {
+  if (!code) {
+    return;
+  }
+  const response = await fetch(
+    'http://120.92.212.225:3666/api/compile-via-vite',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        userSfcCode: code,
+        path: 'input/demoUse',
+        absolute: true,
+      })
+    }
+  )
+  console.log()
+  if (response.ok) {
+    return response.text();
+  }
+  return '';
 }

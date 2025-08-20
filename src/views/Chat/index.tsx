@@ -15,6 +15,9 @@ import {
   CheckCircleOutlined,
   InfoCircleOutlined,
   LoadingOutlined,
+  SmileOutlined,
+  UserOutlined,
+  PlayCircleOutlined,
 } from '@ant-design/icons';
 import {
   Attachments,
@@ -30,21 +33,50 @@ import {
   ThoughtChain,
 } from '@ant-design/x';
 import type { Conversation } from '@ant-design/x/es/conversations';
-import { Button, type GetProp, type GetRef, Image, Popover, Space, Spin, message, Typography } from 'antd';
+import { Button, type GetProp, type GetRef, Popover, Space, Spin, message, Typography, Drawer } from 'antd';
 import { createStyles } from 'antd-style';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
-import { useCeateSession, getMcpMessage, getFigmaData } from '../../utils/request';
+import { useCeateSession, getMcpMessage, getFigmaData, getHtmlData } from '../../utils/request';
 import markdownit from 'markdown-it';
-import type { ThoughtChainItem, ThoughtChainProps } from '@ant-design/x';
+import type { ThoughtChainItem, ThoughtChainProps, BubbleProps } from '@ant-design/x';
 import { exampleRequest } from '../test';
+import Code from '../Code';
 import * as _ from 'lodash';
+
+
 type BubbleDataType = {
   role: string;
   content: string;
 };
 const md = markdownit({ html: true, breaks: true });
 
+function extractCodeBlocks(markdownContent: string) {
+  // 解析Markdown生成tokens
+  const tokens = md.parse(markdownContent, {});
+  
+  // 存储提取的代码块
+  const codeBlocks = [];
+  
+  // 遍历tokens寻找代码块
+  for (const token of tokens) {
+    // fence类型的token就是代码块
+    if (token.type === 'fence') {
+      codeBlocks.push({
+        // 代码块内容
+        content: token.content,
+        // 代码语言（如js、ts、html等，默认plaintext）
+        lang: token.info.trim() || 'plaintext',
+        // 代码块在原始Markdown中的起始行（可选）
+        startLine: token.map?.[0] || -1
+      });
+    }
+  }
+  
+  return codeBlocks.reduce((acc, cur) => {
+    return acc + '\n' + cur.content;
+  }, "");
+}
 
 const renderMarkdown: any = (content: any) => {
   return (
@@ -95,8 +127,11 @@ const MOCK_SUGGESTIONS = [
     ],
   },
 ];
-function getChainList(list: ThoughtChainItem[], key: string): ThoughtChainItem {
-  return _.find(list, { key }) || {};
+function getChainList(list: any, key: any, index?: number): ThoughtChainItem {
+  if (!index) {
+    return _.find(list, { key }) || {};
+  }
+  return _.find(list[index], { key }) || {};
 }
 const MOCK_QUESTIONS = [
   '通过Figma链接生成代码',
@@ -112,6 +147,7 @@ const useCopilotStyle = createStyles(({ token, css }) => {
       flex-direction: column;
       background: ${token.colorBgContainer};
       color: ${token.colorText};
+      flex: 0 1 35%;
     `,
     // chatHeader 样式
     chatHeader: css`
@@ -185,7 +221,7 @@ function getStatusIcon(status: ThoughtChainItem['status']) {
   }
 }
 
-const chainList: any = [
+const chainList: any = [[
     {
         key: 'tool',
         title: `工具调用`,
@@ -207,14 +243,52 @@ const chainList: any = [
         icon: getStatusIcon('pending'),
         content: 'status: pending',
     }
-]
+]]
+
+function addNewChainList(type: string) {
+  const newChain = [{
+        key: 'think',
+        title: `模型思考`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    },
+    {
+        key: 'code',
+        title: `Code生成`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    }]
+    if (type == 'figma') {
+      newChain.unshift({
+          key: 'figma',
+          title: 'Figma数据获取',
+          status: 'pending',
+          icon: getStatusIcon('pending'),
+          content: 'status: pending',
+      })
+    } else if (type == 'question') {
+      newChain.pop()
+      newChain.push({
+        key: 'question',
+        title: '问题',
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+      })
+    }
+  chainList.push(newChain);
+  return chainList[chainList.length - 1];
+}
 interface CopilotProps {
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
+  setGenCode: (code: string) => void;
 }
 
 const Copilot = (props: CopilotProps) => {
-  const { copilotOpen, setCopilotOpen } = props;
+  const { copilotOpen, setCopilotOpen, setGenCode } = props;
   const { styles } = useCopilotStyle();
   const attachmentsRef = useRef<GetRef<typeof Attachments>>(null);
   const abortController = useRef<AbortController>(null);
@@ -239,14 +313,11 @@ const Copilot = (props: CopilotProps) => {
   };
 
 
+
   const [inputValue, setInputValue] = useState('');
   useEffect(() => {
     getSession()
   }, []);
-  /**
-   * 🔔 Please replace the BASE_URL, PATH, MODEL, API_KEY with your own values.
-   */
-
   // ==================== Runtime ====================
   
     const [agent] = useXAgent<BubbleDataType, { message: BubbleDataType }, BubbleDataType>({
@@ -254,23 +325,24 @@ const Copilot = (props: CopilotProps) => {
         request: async ({ message }, { onSuccess: alseOnSuccess, onUpdate: aliasOnUpdate }) => {
             let currentContent = '';
             mcpStateRef.current = true;
-            const mcpInstance = getChainList(chainList, 'tool');
+            const newChain = addNewChainList((message.content as unknown as string).includes('http') ? 'figma' : 'question');
+            const mcpInstance = getChainList(newChain, 'tool');
             mcpInstance.status = 'pending';
             mcpInstance.icon = getStatusIcon('pending');
             aliasOnUpdate({
                 role: 'assistant',
                 content: '',
             });
-            let figmaData = message;
-            if ((message as unknown as string).includes('http')) {
-                chainList.unshift({
-                    key: 'figma',
-                    title: 'Figma数据获取',
-                    status: 'pending',
-                    icon: getStatusIcon('pending'),
-                    content: 'status: pending',
-                })
-                figmaData = await getFigmaData(message);
+            let figmaData = message.content;
+            if ((message.content as unknown as string).includes('http')) {
+                // chainList.unshift({
+                //     key: 'figma',
+                //     title: 'Figma数据获取',
+                //     status: 'pending',
+                //     icon: getStatusIcon('pending'),
+                //     content: 'status: pending',
+                // })
+                figmaData = await getFigmaData(message.content);
                 const figmaInstance = getChainList(chainList, 'figma');
                 figmaInstance.content = figmaData as unknown as string;
                 figmaInstance.status = 'success';
@@ -361,7 +433,10 @@ const Copilot = (props: CopilotProps) => {
   });
   // ==================== Event ====================
   const handleUserSubmit = (val: string) => {
-    onRequest(val);
+    onRequest({
+        role: 'user',
+        content: val,
+    });
 
     // session title mock
     if (sessionList.find((i) => i.key === curSession)?.label === 'New session') {
@@ -378,10 +453,60 @@ const Copilot = (props: CopilotProps) => {
     setAttachmentsOpen(true);
   };
 
+  const rolesFunc = (bubbleData: BubbleProps, index: number): any => {
+    if (bubbleData.role === 'user') {
+      return {
+        placement: 'end',
+      };
+    } else {
+      return {
+        placement: 'start',
+        footer: (
+          <div style={{ display: 'flex' }}>
+            <Button type="text" size="small" icon={<ReloadOutlined />} />
+            <Button type="text" size="small" icon={<CopyOutlined />} />
+            <Button type="text" size="small" icon={<LikeOutlined />} />
+            <Button type="text" size="small" icon={<DislikeOutlined />} />
+          </div>
+        ),
+        loadingRender: () => (
+          <Space>
+            <Spin size="small" />
+            {AGENT_PLACEHOLDER}
+          </Space>
+        ),
+        messageRender: (content: any) => {
+          const thinkInstance = getChainList(chainList, 'think', Math.floor(index / 2));
+          const codeInstance = getChainList(chainList, 'code', Math.floor(index / 2));
+          if (content?.startsWith('<think>')) {
+              const think = content.split('</think>');
+              thinkInstance.content = think[0].replace('<think>', '');
+              if (content.includes('</think>')) {
+                  thinkInstance.status = 'success';
+                  thinkInstance.icon = getStatusIcon('success');
+              }
+              if (think.length > 1) {
+                const parseCode = think[1].replace('^*^', '');
+                codeInstance.content = renderMarkdown('```vue\n' + parseCode + '\n```') || parseCode;
+                if (!content.includes('^*^')) {
+                    setGenCode(extractCodeBlocks(parseCode) || parseCode);
+                }
+              }
+          }
+          if (content.includes('^*^')) {
+              codeInstance.status = 'success';
+              codeInstance.icon = getStatusIcon('success');
+          }
+          return <ThoughtChain items={chainList[index]} collapsible={collapsible} />;
+        },
+      }
+    }
+  }
+
   // ==================== Nodes ====================
   const chatHeader = (
     <div className={styles.chatHeader}>
-      <div className={styles.headerTitle}>✨ AI Copilot</div>
+      <div className={styles.headerTitle}>✨ King Design Helper</div>
       <Space size={0}>
         <Button
           type="text"
@@ -454,52 +579,14 @@ const Copilot = (props: CopilotProps) => {
         /** 消息列表 */
         <Bubble.List
           style={{ height: '100%', paddingInline: 16 }}
-          items={messages?.map((i) => ({
+          items={messages?.map((i, index) => ({
             ...i.message,
             classNames: {
               content: i.status === 'loading' ? styles.loadingMessage : '',
             },
+            avatar: i.message.role === 'assistant' ? <SmileOutlined /> : <UserOutlined />,
           }))}
-          roles={{
-            assistant: {
-              placement: 'start',
-              footer: (
-                <div style={{ display: 'flex' }}>
-                  <Button type="text" size="small" icon={<ReloadOutlined />} />
-                  <Button type="text" size="small" icon={<CopyOutlined />} />
-                  <Button type="text" size="small" icon={<LikeOutlined />} />
-                  <Button type="text" size="small" icon={<DislikeOutlined />} />
-                </div>
-              ),
-              loadingRender: () => (
-                <Space>
-                  <Spin size="small" />
-                  {AGENT_PLACEHOLDER}
-                </Space>
-              ),
-              messageRender: (content: any) => {
-                const thinkInstance = getChainList(chainList, 'think');
-                const codeInstance = getChainList(chainList, 'code');
-                if (content?.startsWith('<think>')) {
-                    const think = content.split('</think>');
-                    thinkInstance.content = think[0].replace('<think>', '');
-                    if (content.includes('</think>')) {
-                        thinkInstance.status = 'success';
-                        thinkInstance.icon = getStatusIcon('success');
-                    }
-                    if (think.length > 1) {
-                        codeInstance.content = renderMarkdown(think[1].replace('^*^', ''));
-                    }
-                }
-                if (content.includes('^*^')) {
-                    codeInstance.status = 'success';
-                    codeInstance.icon = getStatusIcon('success');
-                }
-                return <ThoughtChain items={chainList} collapsible={collapsible} />;
-              },
-            },
-            user: { placement: 'end' },
-          }}
+          roles={rolesFunc}
         />
       ) : (
         /** 没有消息时的 welcome */
@@ -650,6 +737,7 @@ const useWorkareaStyle = createStyles(({ token, css }) => {
       background: ${token.colorBgLayout};
       display: flex;
       flex-direction: column;
+      max-width: 65%;
     `,
     workareaHeader: css`
       box-sizing: border-box;
@@ -693,24 +781,48 @@ const useWorkareaStyle = createStyles(({ token, css }) => {
       min-height: 0;
     `,
     bodyContent: css`
-      overflow: auto;
+      overflow: hidden;
       height: 100%;
       padding-right: 10px;
+      position: relative;
     `,
     bodyText: css`
       color: ${token.colorText};
       padding: 8px;
     `,
+    previewContent: css`
+      height: 48px;
+      display: flex;
+      justify-content: flex-start;
+    `,
+    iframeBox: css`
+      width: 100%;
+      height: 100%;
+      border: 1px solid #d9d9d9;
+    `
   };
 });
 
 const CopilotDemo = () => {
-  const { styles: workareaStyles } = useWorkareaStyle();
-
-  // ==================== State =================
-  const [copilotOpen, setCopilotOpen] = useState(true);
-
-  // ==================== Render =================
+    const { styles: workareaStyles } = useWorkareaStyle();
+    const [code, setCode] = useState('');
+    // ==================== State =================
+    const [copilotOpen, setCopilotOpen] = useState(true);
+    const [openPreview, setOpenPreview] = useState(false);
+    const [parseHtml, setParseHtml] = useState<string>('');
+    const [loading, setLoading] = useState(false);
+    const myDivRef = useRef<any>(null);
+    async function showDrawer() {
+      setLoading(true);
+      const html = await getHtmlData(code);
+      setLoading(false);
+      setParseHtml(html || '');
+      setOpenPreview(true);
+    }
+    function closeDrawer() {
+      setOpenPreview(false);
+    }
+    // ==================== Render =================
   return (
     <div className={workareaStyles.copilotWrapper}>
       {/** 左侧工作区 */}
@@ -718,17 +830,17 @@ const CopilotDemo = () => {
         <div className={workareaStyles.workareaHeader}>
           <div className={workareaStyles.headerTitle}>
             <img
-              src="https://mdn.alipayobjects.com/huamei_iwk9zp/afts/img/A*eco6RrQhxbMAAAAAAAAAAAAADgCCAQ/original"
+              src="https://design.ksyun.com/imgs/favicon.ico"
               draggable={false}
               alt="logo"
-              width={20}
-              height={20}
+              width={30}
+              height={30}
             />
-            Ant Design X
+            King Design AI
           </div>
           {!copilotOpen && (
             <div onClick={() => setCopilotOpen(true)} className={workareaStyles.headerButton}>
-              ✨ AI Copilot
+              ✨ King Design Helper
             </div>
           )}
         </div>
@@ -737,14 +849,31 @@ const CopilotDemo = () => {
           className={workareaStyles.workareaBody}
           style={{ margin: copilotOpen ? 16 : '16px 48px' }}
         >
-          <div className={workareaStyles.bodyContent}>
-            <iframe></iframe>
+          <div className={workareaStyles.bodyContent} ref={myDivRef}>
+            <div className={workareaStyles.previewContent}>
+              <Button type="primary" loading={loading} icon={<PlayCircleOutlined />} onClick={showDrawer}>预览</Button>
+            </div>
+            <Code code={code} onChangeCode={setCode} />
+            <Drawer
+              title="预览"
+              placement='right'
+              getContainer={() => myDivRef.current}
+              onClose={closeDrawer}
+              closable={false}
+              open={openPreview}
+              rootStyle={{ position: 'static' }}
+              width={800}
+            >
+              <div style={{ height: "100%" }}>
+                <iframe srcDoc={parseHtml} className={workareaStyles.iframeBox}></iframe>
+              </div>
+            </Drawer>
           </div>
         </div>
       </div>
 
       {/** 右侧对话区 */}
-      <Copilot copilotOpen={copilotOpen} setCopilotOpen={setCopilotOpen} />
+      <Copilot copilotOpen={copilotOpen} setCopilotOpen={setCopilotOpen} setGenCode={setCode} />
     </div>
   );
 };
