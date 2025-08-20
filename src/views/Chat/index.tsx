@@ -39,7 +39,7 @@ import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { useCeateSession, getMcpMessage, getFigmaData, getHtmlData } from '../../utils/request';
 import markdownit from 'markdown-it';
-import type { ThoughtChainItem, ThoughtChainProps, BubbleProps } from '@ant-design/x';
+import type { ThoughtChainItem, ThoughtChainProps } from '@ant-design/x';
 import { exampleRequest } from '../test';
 import Code from '../Code';
 import * as _ from 'lodash';
@@ -127,11 +127,8 @@ const MOCK_SUGGESTIONS = [
     ],
   },
 ];
-function getChainList(list: any, key: any, index?: number): ThoughtChainItem {
-  if (!index) {
-    return _.find(list, { key }) || {};
-  }
-  return _.find(list[index], { key }) || {};
+function getChainList(list: ThoughtChainItem[], key: string): ThoughtChainItem {
+  return _.find(list, { key }) || {};
 }
 const MOCK_QUESTIONS = [
   '通过Figma链接生成代码',
@@ -221,7 +218,7 @@ function getStatusIcon(status: ThoughtChainItem['status']) {
   }
 }
 
-const chainList: any = [[
+const chainList: any = [
     {
         key: 'tool',
         title: `工具调用`,
@@ -243,44 +240,7 @@ const chainList: any = [[
         icon: getStatusIcon('pending'),
         content: 'status: pending',
     }
-]]
-
-function addNewChainList(type: string) {
-  const newChain = [{
-        key: 'think',
-        title: `模型思考`,
-        status: 'pending',
-        icon: getStatusIcon('pending'),
-        content: 'status: pending',
-    },
-    {
-        key: 'code',
-        title: `Code生成`,
-        status: 'pending',
-        icon: getStatusIcon('pending'),
-        content: 'status: pending',
-    }]
-    if (type == 'figma') {
-      newChain.unshift({
-          key: 'figma',
-          title: 'Figma数据获取',
-          status: 'pending',
-          icon: getStatusIcon('pending'),
-          content: 'status: pending',
-      })
-    } else if (type == 'question') {
-      newChain.pop()
-      newChain.push({
-        key: 'question',
-        title: '问题',
-        status: 'pending',
-        icon: getStatusIcon('pending'),
-        content: 'status: pending',
-      })
-    }
-  chainList.push(newChain);
-  return chainList[chainList.length - 1];
-}
+]
 interface CopilotProps {
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
@@ -313,7 +273,6 @@ const Copilot = (props: CopilotProps) => {
   };
 
 
-
   const [inputValue, setInputValue] = useState('');
   useEffect(() => {
     getSession()
@@ -325,8 +284,7 @@ const Copilot = (props: CopilotProps) => {
         request: async ({ message }, { onSuccess: alseOnSuccess, onUpdate: aliasOnUpdate }) => {
             let currentContent = '';
             mcpStateRef.current = true;
-            const newChain = addNewChainList((message.content as unknown as string).includes('http') ? 'figma' : 'question');
-            const mcpInstance = getChainList(newChain, 'tool');
+            const mcpInstance = getChainList(chainList, 'tool');
             mcpInstance.status = 'pending';
             mcpInstance.icon = getStatusIcon('pending');
             aliasOnUpdate({
@@ -335,13 +293,13 @@ const Copilot = (props: CopilotProps) => {
             });
             let figmaData = message.content;
             if ((message.content as unknown as string).includes('http')) {
-                // chainList.unshift({
-                //     key: 'figma',
-                //     title: 'Figma数据获取',
-                //     status: 'pending',
-                //     icon: getStatusIcon('pending'),
-                //     content: 'status: pending',
-                // })
+                chainList.unshift({
+                    key: 'figma',
+                    title: 'Figma数据获取',
+                    status: 'pending',
+                    icon: getStatusIcon('pending'),
+                    content: 'status: pending',
+                })
                 figmaData = await getFigmaData(message.content);
                 const figmaInstance = getChainList(chainList, 'figma');
                 figmaInstance.content = figmaData as unknown as string;
@@ -453,56 +411,6 @@ const Copilot = (props: CopilotProps) => {
     setAttachmentsOpen(true);
   };
 
-  const rolesFunc = (bubbleData: BubbleProps, index: number): any => {
-    if (bubbleData.role === 'user') {
-      return {
-        placement: 'end',
-      };
-    } else {
-      return {
-        placement: 'start',
-        footer: (
-          <div style={{ display: 'flex' }}>
-            <Button type="text" size="small" icon={<ReloadOutlined />} />
-            <Button type="text" size="small" icon={<CopyOutlined />} />
-            <Button type="text" size="small" icon={<LikeOutlined />} />
-            <Button type="text" size="small" icon={<DislikeOutlined />} />
-          </div>
-        ),
-        loadingRender: () => (
-          <Space>
-            <Spin size="small" />
-            {AGENT_PLACEHOLDER}
-          </Space>
-        ),
-        messageRender: (content: any) => {
-          const thinkInstance = getChainList(chainList, 'think', Math.floor(index / 2));
-          const codeInstance = getChainList(chainList, 'code', Math.floor(index / 2));
-          if (content?.startsWith('<think>')) {
-              const think = content.split('</think>');
-              thinkInstance.content = think[0].replace('<think>', '');
-              if (content.includes('</think>')) {
-                  thinkInstance.status = 'success';
-                  thinkInstance.icon = getStatusIcon('success');
-              }
-              if (think.length > 1) {
-                const parseCode = think[1].replace('^*^', '');
-                codeInstance.content = renderMarkdown('```vue\n' + parseCode + '\n```') || parseCode;
-                if (!content.includes('^*^')) {
-                    setGenCode(extractCodeBlocks(parseCode) || parseCode);
-                }
-              }
-          }
-          if (content.includes('^*^')) {
-              codeInstance.status = 'success';
-              codeInstance.icon = getStatusIcon('success');
-          }
-          return <ThoughtChain items={chainList[index]} collapsible={collapsible} />;
-        },
-      }
-    }
-  }
-
   // ==================== Nodes ====================
   const chatHeader = (
     <div className={styles.chatHeader}>
@@ -579,14 +487,57 @@ const Copilot = (props: CopilotProps) => {
         /** 消息列表 */
         <Bubble.List
           style={{ height: '100%', paddingInline: 16 }}
-          items={messages?.map((i, index) => ({
+          items={messages?.map((i) => ({
             ...i.message,
             classNames: {
               content: i.status === 'loading' ? styles.loadingMessage : '',
             },
             avatar: i.message.role === 'assistant' ? <SmileOutlined /> : <UserOutlined />,
           }))}
-          roles={rolesFunc}
+          roles={{
+            assistant: {
+              placement: 'start',
+              footer: (
+                <div style={{ display: 'flex' }}>
+                  <Button type="text" size="small" icon={<ReloadOutlined />} />
+                  <Button type="text" size="small" icon={<CopyOutlined />} />
+                  <Button type="text" size="small" icon={<LikeOutlined />} />
+                  <Button type="text" size="small" icon={<DislikeOutlined />} />
+                </div>
+              ),
+              loadingRender: () => (
+                <Space>
+                  <Spin size="small" />
+                  {AGENT_PLACEHOLDER}
+                </Space>
+              ),
+              messageRender: (content: any) => {
+                const thinkInstance = getChainList(chainList, 'think');
+                const codeInstance = getChainList(chainList, 'code');
+                if (content?.startsWith('<think>')) {
+                    const think = content.split('</think>');
+                    thinkInstance.content = think[0].replace('<think>', '');
+                    if (content.includes('</think>')) {
+                        thinkInstance.status = 'success';
+                        thinkInstance.icon = getStatusIcon('success');
+                    }
+                    if (think.length > 1) {
+                      const parseCode = think[1].replace('^*^', '');
+                      codeInstance.content = renderMarkdown('```vue\n' + parseCode + '\n```') || parseCode;
+                      if (!content.includes('^*^')) {
+                          setGenCode(extractCodeBlocks(parseCode) || parseCode);
+                      }
+                    }
+                }
+                if (content.includes('^*^')) {
+                    codeInstance.status = 'success';
+                    codeInstance.icon = getStatusIcon('success');
+                }
+                return <ThoughtChain items={chainList} collapsible={collapsible} />;
+              },
+            },
+            user: { placement: 'end' },
+          }}
         />
       ) : (
         /** 没有消息时的 welcome */
