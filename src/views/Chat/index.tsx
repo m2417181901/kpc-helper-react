@@ -37,7 +37,7 @@ import { Button, type GetProp, type GetRef, Popover, Space, Spin, message, Typog
 import { createStyles } from 'antd-style';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
-import { useCeateSession, getMcpMessage, getFigmaData, getHtmlData } from '../../utils/request';
+import { useCeateSession, getMcpMessage, getFigmaData, getHtmlData, createNewDataset, interrupChat } from '../../utils/request';
 import markdownit from 'markdown-it';
 import type { ThoughtChainItem, ThoughtChainProps } from '@ant-design/x';
 import { exampleRequest } from '../test';
@@ -218,7 +218,7 @@ function getStatusIcon(status: ThoughtChainItem['status']) {
   }
 }
 
-const chainList: any = [
+let chainList: any = [
     {
         key: 'tool',
         title: `工具调用`,
@@ -241,14 +241,40 @@ const chainList: any = [
         content: 'status: pending',
     }
 ]
+function initChainList() {
+  chainList = [
+    {
+        key: 'tool',
+        title: `工具调用`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    },
+    {
+        key: 'think',
+        title: `模型思考`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    },
+    {
+        key: 'code',
+        title: `Code生成`,
+        status: 'pending',
+        icon: getStatusIcon('pending'),
+        content: 'status: pending',
+    }
+  ]
+};
 interface CopilotProps {
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
   setGenCode: (code: string) => void;
+  setFigmaData: (code: string) => void;
 }
 
 const Copilot = (props: CopilotProps) => {
-  const { copilotOpen, setCopilotOpen, setGenCode } = props;
+  const { copilotOpen, setCopilotOpen, setGenCode, setFigmaData } = props;
   const { styles } = useCopilotStyle();
   const attachmentsRef = useRef<GetRef<typeof Attachments>>(null);
   const abortController = useRef<AbortController>(null);
@@ -264,7 +290,8 @@ const Copilot = (props: CopilotProps) => {
   const [files, setFiles] = useState<GetProp<AttachmentsProps, 'items'>>([]);
   const mcpStateRef = useRef(false);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
-
+  const [useDeepThink, setUseDeepThink] = useState(true);
+  const [loading, setLoading] = useState(false);
   const collapsible: ThoughtChainProps['collapsible'] = {
     expandedKeys,
     onExpand: (keys: string[]) => {
@@ -287,11 +314,13 @@ const Copilot = (props: CopilotProps) => {
             const mcpInstance = getChainList(chainList, 'tool');
             mcpInstance.status = 'pending';
             mcpInstance.icon = getStatusIcon('pending');
+            setLoading(true);
             aliasOnUpdate({
                 role: 'assistant',
                 content: '',
             });
             let figmaData = message.content;
+            setFigmaData(message.content);
             if ((message.content as unknown as string).includes('http')) {
                 chainList.unshift({
                     key: 'figma',
@@ -301,6 +330,7 @@ const Copilot = (props: CopilotProps) => {
                     content: 'status: pending',
                 })
                 figmaData = await getFigmaData(message.content);
+                setFigmaData(figmaData);
                 const figmaInstance = getChainList(chainList, 'figma');
                 figmaInstance.content = figmaData as unknown as string;
                 figmaInstance.status = 'success';
@@ -328,10 +358,12 @@ const Copilot = (props: CopilotProps) => {
                         role: 'assistant',
                         content: currentContent,
                     }]);
-                    console.log('onSuccess', messages);
+                    setLoading(false);
+                    // console.log('onSuccess', messages);
                 },
                 onError: (error) => {
-                console.error('onError', error);
+                  console.error('onError', error);
+                  setLoading(false);
                 },
                 onUpdate: (msg) => {
                     const chunkContent = msg.replace('data: ', '').replace('\n\n', '');
@@ -346,6 +378,9 @@ const Copilot = (props: CopilotProps) => {
                     });
                     // console.log('onUpdate', chunkContent);
                 },
+                onStream: (controller) => {
+                    abortController.current = controller;
+                }
             },
             new TransformStream<string, string>({
                 transform(chunk, controller) {
@@ -355,7 +390,7 @@ const Copilot = (props: CopilotProps) => {
             );
         },
     });
-  const loading = agent.isRequesting();
+  // const loading = agent.isRequesting();
   const { messages, onRequest, setMessages, parsedMessages } = useXChat({
     agent,
     requestFallback: (_, { error }) => {
@@ -386,7 +421,7 @@ const Copilot = (props: CopilotProps) => {
         }
     },
     resolveAbortController: (controller) => {
-      abortController.current = controller;
+      // abortController.current = controller;
     },
   });
   // ==================== Event ====================
@@ -426,6 +461,16 @@ const Copilot = (props: CopilotProps) => {
               );
               return;
             }
+
+            interrupChat(sessionRef.current);
+            setMessages([]);
+            initChainList();
+            getSession();
+            setLoading(false);
+            chainList.forEach((i: any) => {
+              i.status = 'pending';
+              i.icon = getStatusIcon('pending');
+            })
 
             if (messages?.length) {
               const timeNow = dayjs().valueOf().toString();
@@ -595,15 +640,15 @@ const Copilot = (props: CopilotProps) => {
       <div className={styles.sendAction}>
         <Button
           icon={<ScheduleOutlined />}
-          onClick={() => handleUserSubmit('What has Ant Design X upgraded?')}
+          onClick={() => setUseDeepThink(true)}
         >
-          Upgrades
+          Component
         </Button>
         <Button
           icon={<ProductOutlined />}
           onClick={() => handleUserSubmit('What component assets are available in Ant Design X?')}
         >
-          Components
+          
         </Button>
         <Button icon={<AppstoreAddOutlined />}>More</Button>
       </div>
@@ -624,6 +669,8 @@ const Copilot = (props: CopilotProps) => {
             }}
             onCancel={() => {
               abortController.current?.abort();
+              interrupChat(sessionRef.current);
+              setLoading(false);
             }}
             allowSpeech
             placeholder="Ask or input / use skills"
@@ -744,7 +791,7 @@ const useWorkareaStyle = createStyles(({ token, css }) => {
     previewContent: css`
       height: 48px;
       display: flex;
-      justify-content: flex-start;
+      justify-content: space-between;
     `,
     iframeBox: css`
       width: 100%;
@@ -757,22 +804,54 @@ const useWorkareaStyle = createStyles(({ token, css }) => {
 const CopilotDemo = () => {
     const { styles: workareaStyles } = useWorkareaStyle();
     const [code, setCode] = useState('');
+    const [figmaData, setFigmaData] = useState('');
+    const [dataType, setDataType] = useState('');
     // ==================== State =================
     const [copilotOpen, setCopilotOpen] = useState(true);
     const [openPreview, setOpenPreview] = useState(false);
     const [parseHtml, setParseHtml] = useState<string>('');
     const [loading, setLoading] = useState(false);
+    const [pushDataLoading, setPushDataLoading] = useState(false);
     const myDivRef = useRef<any>(null);
+    const [messageApi, contextHolder] = message.useMessage();
+
     async function showDrawer() {
       setLoading(true);
-      const html = await getHtmlData(code);
+      const res: any = await getHtmlData(code);
       setLoading(false);
-      setParseHtml(html || '');
+      console.log(res)
+      if (!res.status) {
+        messageApi.open({
+          type: 'error',
+          content: res.message,
+        });
+        return;
+      }
+
+      setParseHtml(res.message || '');
       setOpenPreview(true);
     }
     function closeDrawer() {
       setOpenPreview(false);
     }
+
+    async function createDataset() {
+      setPushDataLoading(true);
+      const res: any = await createNewDataset(figmaData, code);
+      setPushDataLoading(false);
+      if (!res.status) {
+        messageApi.open({
+          type: 'error',
+          content: res.message,
+        });
+        return;
+      }
+      messageApi.open({
+        type: 'success',
+        content: res.message,
+      });
+    }
+
     // ==================== Render =================
   return (
     <div className={workareaStyles.copilotWrapper}>
@@ -780,6 +859,7 @@ const CopilotDemo = () => {
       <div className={workareaStyles.workarea}>
         <div className={workareaStyles.workareaHeader}>
           <div className={workareaStyles.headerTitle}>
+            {contextHolder}
             <img
               src="https://design.ksyun.com/imgs/favicon.ico"
               draggable={false}
@@ -803,6 +883,7 @@ const CopilotDemo = () => {
           <div className={workareaStyles.bodyContent} ref={myDivRef}>
             <div className={workareaStyles.previewContent}>
               <Button type="primary" loading={loading} icon={<PlayCircleOutlined />} onClick={showDrawer}>预览</Button>
+              <Button color="cyan" loading={pushDataLoading} icon={<CloudUploadOutlined />} onClick={createDataset}>保存数据集</Button>
             </div>
             <Code code={code} onChangeCode={setCode} />
             <Drawer
@@ -824,7 +905,7 @@ const CopilotDemo = () => {
       </div>
 
       {/** 右侧对话区 */}
-      <Copilot copilotOpen={copilotOpen} setCopilotOpen={setCopilotOpen} setGenCode={setCode} />
+      <Copilot copilotOpen={copilotOpen} setCopilotOpen={setCopilotOpen} setGenCode={setCode} setFigmaData={setFigmaData} />
     </div>
   );
 };

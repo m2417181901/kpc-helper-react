@@ -252,7 +252,73 @@ export async function getHtmlData(code: string) {
   )
   console.log()
   if (response.ok) {
-    return response.text();
+    return {
+      status: true,
+      message: await response.text(),
+    };
+  } else {
+    return {
+      status: false,
+      message: await response.json().then((res) => res.message),
+    };
   }
   return '';
+}
+
+export async function createNewDataset(figmaData: string, genCode: string) {
+  if (!figmaData || !genCode) {
+    return;
+  }
+  const response = await fetch(
+    `http://120.92.212.225:3666/api/add-new-dataset`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        figmaData,
+        genCode,
+      })
+    }
+  )
+  if (response.ok) {
+    return {
+      status: true,
+      message: '创建成功',
+    };
+  } else {
+    return {
+      status: false,
+      message: await response.json().then((res) => res.message),
+    };
+  }
+  return '';
+}
+
+export async function interrupChat(sessionId: string) {
+  if (!sessionId) {
+    return;
+  }
+  const formData = new FormData();
+  formData.append('session_id', sessionId);
+  console.log(formData, sessionId)
+  const response = await fetch(
+    `${baseURL}/chat/interrupt`,
+    {
+      method: 'POST',
+      body: formData
+    }
+  )
+  if (response.ok) {
+    return {
+      status: true,
+      message: '中断成功',
+    };
+  } else {
+    return {
+      status: false,
+      message: await response.json().then((res) => res.message),
+    };
+  }
 }
