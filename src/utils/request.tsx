@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-const baseURL = 'http://120.92.212.225:8000';
+
+export const baseURL = 'http://120.92.212.225:8000';
+export const datasetURL = 'http://120.92.212.225:3666';
 export function useSelfAgent() {
 
 }
@@ -237,7 +239,7 @@ export async function getHtmlData(code: string) {
     return;
   }
   const response = await fetch(
-    'http://120.92.212.225:3666/api/compile-via-vite',
+    `${datasetURL}/api/compile-via-vite`,
     {
       method: 'POST',
       headers: {
@@ -270,7 +272,7 @@ export async function createNewDataset(figmaData: string, genCode: string) {
     return;
   }
   const response = await fetch(
-    `http://120.92.212.225:3666/api/add-new-dataset`,
+    `${datasetURL}/api/add-new-dataset`,
     {
       method: 'POST',
       headers: {

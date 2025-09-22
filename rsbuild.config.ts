@@ -5,5 +5,10 @@ export default defineConfig({
   plugins: [pluginReact()],
   server: {
     port: 3212
-  }
+  },
+  source: {
+    alias: {
+      '@': './src',
+    }
+  },
 });

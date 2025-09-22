@@ -4,8 +4,8 @@ import React from 'react';
 
 import { TagsOutlined } from '@ant-design/icons';
 import type { ThoughtChainItem } from '@ant-design/x';
-
-const BASE_URL = 'http://120.92.212.225:8000';
+import { baseURL } from '@/utils/request';
+const BASE_URL = baseURL;
 const PATH = '/chat';
 const MODEL = 'none';
 
