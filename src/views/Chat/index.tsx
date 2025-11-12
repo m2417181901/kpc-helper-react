@@ -33,14 +33,15 @@ import {
   ThoughtChain,
 } from '@ant-design/x';
 import type { Conversation } from '@ant-design/x/es/conversations';
-import { Button, type GetProp, type GetRef, Popover, Space, Spin, message, Typography, Drawer } from 'antd';
+import { Button, type GetProp, type GetRef, Popover, Space, Spin, message, Typography, Drawer, Radio } from 'antd';
 import { createStyles } from 'antd-style';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { useCeateSession, getMcpMessage, getFigmaData, getHtmlData, createNewDataset, interrupChat } from '../../utils/request';
 import markdownit from 'markdown-it';
 import type { ThoughtChainItem, ThoughtChainProps } from '@ant-design/x';
-import { exampleRequest } from '../test';
+import type { CheckboxGroupProps } from 'antd/es/checkbox';
+import { exampleRequest } from '../ModeCall';
 import Code from '../Code';
 import * as _ from 'lodash';
 
@@ -159,6 +160,15 @@ const useCopilotStyle = createStyles(({ token, css }) => {
     headerTitle: css`
       font-weight: 600;
       font-size: 15px;
+      display: flex;
+      justify-content: space-between;
+    `,
+    headerText: css`
+      font-weight: 600;
+      font-size: 15px;
+    `,
+    changeMode: css`
+      width: 200px;
     `,
     headerButton: css`
       font-size: 18px;
@@ -743,7 +753,7 @@ const useWorkareaStyle = createStyles(({ token, css }) => {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 48px 0 28px;
+      padding: 0 16px 0 28px;
       border-bottom: 1px solid ${token.colorBorder};
     `,
     headerTitle: css`
@@ -753,6 +763,19 @@ const useWorkareaStyle = createStyles(({ token, css }) => {
       display: flex;
       align-items: center;
       gap: 8px;
+      justify-content: space-between;
+      width: 100%;
+    `,
+    headerText: css`
+      font-weight: 600;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: ${token.colorText};
+    `,
+    changeMode: css`
+      width: 200px;
     `,
     headerButton: css`
       background-image: linear-gradient(78deg, #8054f2 7%, #3895da 95%);
@@ -814,6 +837,18 @@ const CopilotDemo = () => {
     const [pushDataLoading, setPushDataLoading] = useState(false);
     const myDivRef = useRef<any>(null);
     const [messageApi, contextHolder] = message.useMessage();
+    const [workMode, setWorkMode] = useState('normal');
+    const options: CheckboxGroupProps<string>['options'] = [
+      {
+        label: '正常',
+        value: 'normal',
+      },
+      {
+        label: '已有数据',
+        value: 'rewrite',
+      },
+    ] 
+
 
     async function showDrawer() {
       setLoading(true);
@@ -851,7 +886,9 @@ const CopilotDemo = () => {
         content: res.message,
       });
     }
+    async function changeExistCode() {
 
+    }
     // ==================== Render =================
   return (
     <div className={workareaStyles.copilotWrapper}>
@@ -859,15 +896,30 @@ const CopilotDemo = () => {
       <div className={workareaStyles.workarea}>
         <div className={workareaStyles.workareaHeader}>
           <div className={workareaStyles.headerTitle}>
-            {contextHolder}
-            <img
-              src="https://design.ksyun.com/imgs/favicon.ico"
-              draggable={false}
-              alt="logo"
-              width={30}
-              height={30}
-            />
-            King Design AI
+            <div className={workareaStyles.headerText}>
+              {contextHolder}
+              <img
+                src="https://design.ksyun.com/imgs/favicon.ico"
+                draggable={false}
+                alt="logo"
+                width={30}
+                height={30}
+              />
+              King Design AI
+            </div>
+            <div className={workareaStyles.changeMode}>
+              <Radio.Group
+                block
+                options={options}
+                defaultValue="normal"
+                optionType="button"
+                buttonStyle="solid"
+                value={workMode}
+                onChange={(e) => {
+                  setWorkMode(e.target.value);
+                }}
+              />
+            </div>
           </div>
           {!copilotOpen && (
             <div onClick={() => setCopilotOpen(true)} className={workareaStyles.headerButton}>
@@ -882,7 +934,10 @@ const CopilotDemo = () => {
         >
           <div className={workareaStyles.bodyContent} ref={myDivRef}>
             <div className={workareaStyles.previewContent}>
-              <Button type="primary" loading={loading} icon={<PlayCircleOutlined />} onClick={showDrawer}>预览</Button>
+              <div>
+                <Button type="primary" loading={loading} icon={<PlayCircleOutlined />} onClick={showDrawer}>预览</Button>
+                {workMode == 'rewrite' && <Button onClick={changeExistCode} style={{ marginLeft: 16 }}>转化</Button>}
+              </div>
               <Button color="cyan" loading={pushDataLoading} icon={<CloudUploadOutlined />} onClick={createDataset}>保存数据集</Button>
             </div>
             <Code code={code} onChangeCode={setCode} />

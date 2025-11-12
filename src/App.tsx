@@ -1,6 +1,6 @@
 import './App.css';
 import Chat from './views/Chat';
-import Test from './views/test';
+import Test from './views/ModeCall';
 const App = () => {
   return (
     <Chat />
